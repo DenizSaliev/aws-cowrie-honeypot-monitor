@@ -1,66 +1,86 @@
-#  AWS Cowrie Honeypot con Alertas en Tiempo Real y Geolocalización en Discord
+# Honeypot SSH en AWS con Cowrie y alertas en Discord
 
-Despliegue de un sistema de ciberseguridad defensiva y decepción (*honeypot*) en la nube (AWS EC2) utilizando **Cowrie** y Docker. El sistema captura ataques automatizados contra el puerto SSH estándar (22), analiza el tráfico en tiempo real mediante un monitor en Python, geolocaliza el origen de las IPs atacantes y envía alertas instantáneas estructuradas a un canal de Discord.
+Honeypot SSH (Cowrie) en el puerto 22 de una EC2, dentro de Docker. El SSH real se mueve al puerto 2222. Un script en Python lee los eventos de Cowrie (`cowrie.json`) y envía a Discord cada conexión, intento de login y comando, con la geolocalización de la IP.
 
----
+## Arquitectura
 
-##  Arquitectura del Sistema
+- **Puerto 22** → contenedor Cowrie (la trampa), abierto a cualquier IP.
+- **Puerto 2222** → OpenSSH real, solo desde tu IP y solo con clave.
+- `scripts/discord_alert.py` → servicio de systemd que lee `cowrie-data/logs/cowrie.json` y avisa por webhook.
 
-<img width="719" height="641" alt="{086FDDF8-D91D-4F35-A82E-BE7CAD92F9C0}" src="https://github.com/user-attachments/assets/fbd96e2e-b783-4d67-a683-33dceb6360a2" />
+## Instalación (Ubuntu 24.04)
 
+> Antes de cambiar el puerto, abre el **2222 desde tu IP** en el Security Group y no cierres tu sesión SSH hasta comprobar que puedes entrar por el nuevo puerto.
 
+### 1. Dependencias
 
-#  Características Principales
+```bash
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y docker.io docker-compose-v2 python3-venv git
+sudo systemctl enable --now docker
+```
 
-- **Hardening del Host:** Desplazamiento del servicio OpenSSH nativo al puerto `2222` restringido por clave privada, evitando colisiones con el señuelo.
-- **Trampa de Decepción SSH:** Exposición del puerto estándar `22` mediante Cowrie en un contenedor aislado de Docker para capturar intentos de escaneo y fuerza bruta.
-- **Enriquecimiento de Amenazas (Threat Intel):** Detección automática del país, ciudad y proveedor de Internet (ISP/ASN) de cada atacante.
-- **Alertas Automatizadas en Discord:**
-  -  Conexiones entrantes con origen geográfico.
-  -  Intentos de autenticación con usuario y contraseña probados.
-  -  Comandos tecleados por el atacante en la shell emulada (`whoami`, `cat /etc/passwd`, etc.).
-- **Persistencia en el Sistema:** Daemonizado mediante un servicio de `systemd` para ejecución continua 24/7.
+### 2. Mover SSH al puerto 2222
 
----
-
-#  Tecnologías Utilizadas
-
-- **Infraestructura:** AWS EC2 (Ubuntu 24.04 LTS)
-- **Contenedores:** Docker
-- **Honeypot:** Cowrie (Medium-Interaction SSH/Telnet)
-- **Scripting & Automatización:** Python 3 (`requests`, `re`)
-- **Gestión de Servicios:** Linux `systemd`
-- **Notificaciones:** Discord Webhooks
-
----
-
-#  Pasos de Instalación y Puesta en Marcha
-
-## 1. Modificar el puerto SSH del servidor al 2222
-
-sudo sed -i 's/^#*Port .*/Port 2222/' /etc/ssh/sshd_config
+```bash
+sudo tee /etc/ssh/sshd_config.d/10-honeypot.conf > /dev/null <<'CONF'
+Port 2222
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowUsers ubuntu
+CONF
+sudo sshd -t
 sudo systemctl daemon-reload
-sudo systemctl restart ssh
+sudo systemctl restart ssh.socket ssh
+```
 
-## 2. Desplegar Cowrie en Docker (Puerto 22)
-mkdir -p ~/cowrie-data/logs ~/cowrie-data/downloads
-sudo chmod -R 777 ~/cowrie-data
+Comprueba desde otra terminal: `ssh -i tu-clave.pem -p 2222 ubuntu@IP_PUBLICA`.
 
-sudo docker run -d \
-  --name honeypot-cowrie \
-  --restart always \
-  -p 22:2222 \
-  -v /home/ubuntu/cowrie-data/logs:/cowrie/cowrie-data/log \
-  -v /home/ubuntu/cowrie-data/downloads:/cowrie/cowrie-data/lib/downloads \
-  cowrie/cowrie:latest
-## 3. Configurar el Monitor de Alertas en Python
+### 3. Cowrie con Docker Compose
 
-### Crear entorno virtual e instalar dependencias
+```bash
+git clone https://github.com/DenizSaliev/aws-cowrie-honeypot-monitor.git
+cd aws-cowrie-honeypot-monitor
+mkdir -p cowrie-data/logs cowrie-data/downloads
+sudo docker compose up -d
+ps -eo uid,cmd | grep -i [t]wistd      # la primera columna es el UID de Cowrie
+sudo chown -R UID:UID cowrie-data      # sustituye UID por ese número
+sudo docker compose restart
+```
+
+Después abre el puerto 22 a `0.0.0.0/0` en el Security Group.
+
+### 4. Webhook de Discord
+
+```bash
+echo 'DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/XXX/YYY' > ~/.honeypot.env
+chmod 600 ~/.honeypot.env
+```
+
+### 5. Script de alertas
+
+```bash
+cd ~/aws-cowrie-honeypot-monitor
 python3 -m venv ~/alert-env
 ~/alert-env/bin/pip install -r requirements.txt
+```
 
-### Configurar el servicio systemd
+### 6. Servicio systemd
+
+```bash
 sudo cp honeypot-alert.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now honeypot-alert.service
+sudo systemctl enable --now honeypot-alert
+systemctl status honeypot-alert
+```
 
+Logs del servicio: `journalctl -u honeypot-alert -f`.
+
+## Prueba
+
+Desde tu PC: `ssh root@IP_PUBLICA` (puerto 22). Si SSH avisa de que la huella ha cambiado, ejecuta `ssh-keygen -R IP_PUBLICA`. Prueba una contraseña (Cowrie rechaza a propósito algunas obvias como `123456`), escribe algunos comandos y mira las alertas en Discord.
+
+## Tecnologías
+
+AWS EC2 · Ubuntu 24.04 · Docker Compose · Cowrie · Python 3 (`requests`) · systemd · Discord Webhooks

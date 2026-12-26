@@ -1,13 +1,15 @@
 [Unit]
 Description=Cowrie Honeypot Discord Alert Monitor
 After=docker.service
-Requires=docker.service
+Wants=docker.service
 
 [Service]
 Type=simple
 User=ubuntu
-WorkingDirectory=/home/ubuntu
-ExecStart=/home/ubuntu/alert-env/bin/python /home/ubuntu/discord_alert.py
+WorkingDirectory=/home/ubuntu/aws-cowrie-honeypot-monitor
+EnvironmentFile=/home/ubuntu/.honeypot.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/alert-env/bin/python scripts/discord_alert.py
 Restart=always
 RestartSec=5
 
