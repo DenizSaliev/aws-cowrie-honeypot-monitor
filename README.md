@@ -49,7 +49,9 @@ sudo chown -R UID:UID cowrie-data      # sustituye UID por ese número
 sudo docker compose restart
 ```
 
-Después abre el puerto 22 a `0.0.0.0/0` en el Security Group.
+Después abre el puerto 22 a `0.0.0.0/0` en el Security Group. Tras la primera conexión al puerto 22, `ls cowrie-data/logs` debe mostrar `cowrie.json`.
+
+> El bloque `environment` del `docker-compose.yml` es imprescindible: la imagen de Cowrie envía sus registros a la salida del contenedor y, sin él, no escribe `cowrie.json` en la carpeta compartida, así que no llega ninguna alerta.
 
 ### 4. Webhook de Discord
 

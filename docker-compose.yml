@@ -3,6 +3,9 @@ services:
     image: cowrie/cowrie:latest
     container_name: honeypot-cowrie
     restart: unless-stopped
+    environment:
+      - COWRIE_OUTPUT_JSONLOG_ENABLED=true
+      - COWRIE_OUTPUT_JSONLOG_LOGFILE=/cowrie/cowrie-data/log/cowrie.json
     ports:
       - "22:2222"
     volumes:
